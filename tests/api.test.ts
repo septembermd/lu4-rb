@@ -590,8 +590,9 @@ test("open access shares a public workspace and only an operator can switch to k
     status: 200,
     body: { mode: "open" },
   });
-  // A previously saved, still-valid member token must not pin the browser
-  // to a private clan with an expired subscription while global access is open.
+  // A previously saved member token whose only clan subscription expired
+  // must fall back to the shared workspace while global access is open.
+  await pg.query("UPDATE subscriptions SET site_until=now()-interval '1 day' WHERE clan_id=$1", [b]);
   const savedSessionMe = await call("/api/me", "GET", undefined, tokenB);
   assert.equal(savedSessionMe.status, 200, JSON.stringify(savedSessionMe.body));
   assert.equal(savedSessionMe.body.clans.length, 1);
