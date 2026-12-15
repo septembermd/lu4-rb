@@ -48,6 +48,7 @@ before(async () => {
     "004_lease_results.sql",
     "010_operator_respawn_rules.sql",
     "011_access_mode.sql",
+    "012_repair_public_workspace.sql",
   ])
     await pg.exec(
       await readFile(new URL(`../db/${file}`, import.meta.url), "utf8"),
@@ -628,4 +629,24 @@ test("open access shares a public workspace and only an operator can switch to k
   assert.equal(restored.status, 200, JSON.stringify(restored.body));
   assert.equal(restored.body.mode, "open");
   assert.equal((await call("/api/me", "GET", undefined, null)).status, 200);
+
+  // Existing public rows may have been created before open mode and must be repaired.
+  await pg.query(
+    "UPDATE memberships SET active=false,capabilities=ARRAY['view']::text[] WHERE clan_id=$1",
+    [publicClanId],
+  );
+  await pg.query(
+    "UPDATE subscriptions SET site_until=now()-interval '1 day',own_agents=false WHERE clan_id=$1",
+    [publicClanId],
+  );
+  await pg.exec(
+    await readFile(new URL("../db/012_repair_public_workspace.sql", import.meta.url), "utf8"),
+  );
+  const repaired = await call(
+    `/api/clans/${publicClanId}/kills`,
+    "POST",
+    { bossId: 1, serverId: "gamma", killedAt: iso(-2000) },
+    null,
+  );
+  assert.equal(repaired.status, 201, JSON.stringify(repaired.body));
 });
