@@ -590,9 +590,9 @@ test("open access shares a public workspace and only an operator can switch to k
     status: 200,
     body: { mode: "open" },
   });
-  // A previously saved member token whose only clan subscription expired
-  // must fall back to the shared workspace while global access is open.
-  await pg.query("UPDATE subscriptions SET site_until=now()-interval '1 day' WHERE clan_id=$1", [b]);
+  // A saved member token must use the shared workspace even when its
+  // private clan subscription is still active; open mode is globally shared.
+  await pg.query("UPDATE subscriptions SET site_until=now()+interval '1 day' WHERE clan_id=$1", [b]);
   await pg.query("UPDATE sessions SET revoked_at=NULL WHERE user_id=$1", [v]);
   const savedSessionMe = await call("/api/me", "GET", undefined, tokenB);
   assert.equal(savedSessionMe.status, 200, JSON.stringify(savedSessionMe.body));
