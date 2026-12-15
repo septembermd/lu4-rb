@@ -333,3 +333,29 @@
  .rb-map-zoom{bottom:10px;right:10px}
 }
 @media(prefers-reduced-motion:reduce){.rb-map-list button.boss-row{transition:none}}
+
+
+/* Desktop workspace uses the available viewport height instead of a fixed 720px. */
+@media (min-width: 1251px) and (min-height: 700px) {
+  .rb-map-layout {
+    height: clamp(460px, calc(100dvh - 310px), 920px);
+    min-height: 460px;
+    grid-template-columns: minmax(210px, 240px) minmax(0, 1fr) minmax(290px, 320px);
+    align-items: stretch;
+  }
+  .rb-map-list,
+  .rb-map-viewport,
+  .rb-map-detail {
+    height: 100%;
+    min-height: 0;
+    max-height: none;
+  }
+  .rb-map-list,
+  .rb-map-detail {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .rb-map-viewport {
+    overflow: hidden;
+  }
+}
