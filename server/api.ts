@@ -4,6 +4,7 @@ import type { Database, Transactions } from "./db.ts";
 import { timestamp } from "../src/domain/rules.ts";
 export const hash = (value: string) =>
   createHash("sha256").update(value).digest("hex");
+const PUBLIC_USER_ID = "00000000-0000-4000-8000-000000000099";
 class HttpError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -67,9 +68,18 @@ async function context(db: Database, request: Request, agent = false) {
   await db.query(
     "SELECT set_config('app.user_id','',true),set_config('app.clan_id','',true),set_config('app.agent_id','',true)",
   );
-  const match = /^Bearer ([A-Za-z0-9_-]{32,128})$/.exec(
-    request.headers.get("authorization") ?? "",
-  );
+  const authorization = request.headers.get("authorization");
+  const match = /^Bearer ([A-Za-z0-9_-]{32,128})$/.exec(authorization ?? "");
+  if (agent && !match) fail(401, "Authentication required");
+  if (!agent && !match) {
+    if (authorization) fail(401, "Invalid authorization header");
+    const mode = (await db.query<{ value: string }>(
+      "SELECT value FROM app_settings WHERE key='access_mode'",
+    )).rows[0]?.value;
+    if (mode !== "open") fail(401, "Authentication required");
+    await db.query("SELECT set_config('app.user_id',$1,true)", [PUBLIC_USER_ID]);
+    return { id: PUBLIC_USER_ID };
+  }
   if (!match) fail(401, "Authentication required");
   if (agent) {
     const row = (
@@ -110,6 +120,13 @@ export function createApi(database: Transactions) {
       if (url.pathname === "/health" && request.method === "GET")
         return json({ status: "ok" });
       return await database.transaction(async (db) => {
+        if (url.pathname === "/api/access-mode" && request.method === "GET") {
+          const mode = (await db.query<{ value: string }>(
+            "SELECT value FROM app_settings WHERE key='access_mode'",
+          )).rows[0]?.value;
+          if (mode !== "open" && mode !== "key") fail(500, "Access mode is not configured");
+          return json({ mode });
+        }
         if (
           url.pathname.startsWith("/api/agent/v1/scouts/") &&
           request.method === "POST"
@@ -327,6 +344,21 @@ export function createApi(database: Transactions) {
           return json({ id, replayed: false }, 201);
         }
         const identity = await context(db, request);
+        if (url.pathname === "/api/access-mode" && request.method === "POST") {
+          const allowed = (await db.query<{ allowed: boolean }>(
+            "SELECT is_operator() AS allowed",
+          )).rows[0]?.allowed === true;
+          if (!allowed) fail(403, "Operator permission required");
+          const payload = await body(request);
+          fields(payload, ["mode"]);
+          if (payload.mode !== "open" && payload.mode !== "key")
+            fail(400, "Mode must be open or key");
+          await db.query(
+            "UPDATE app_settings SET value=$1,updated_at=now() WHERE key='access_mode'",
+            [payload.mode],
+          );
+          return json({ mode: payload.mode });
+        }
         if (url.pathname === "/api/scouts" && request.method === "GET") {
           // Do not expose scout identities/locations to subscribers or unrelated clans.
           // fleet_manager is the same server-side authorization used for fleet updates.
@@ -429,6 +461,7 @@ export function createApi(database: Transactions) {
           return json({
             userId: identity.id,
             operator: (await db.query<{ allowed: boolean }>("SELECT is_operator() AS allowed")).rows[0]?.allowed === true,
+            accessMode: (await db.query<{ value: string }>("SELECT value FROM app_settings WHERE key='access_mode'")).rows[0]?.value ?? "key",
             clans: (
               await db.query(
                 "SELECT c.id,c.name,m.capabilities FROM clans c JOIN memberships m ON m.clan_id=c.id WHERE m.user_id=api_user()",
