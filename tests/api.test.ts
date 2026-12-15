@@ -53,6 +53,9 @@ before(async () => {
     await pg.exec(
       await readFile(new URL(`../db/${file}`, import.meta.url), "utf8"),
     );
+  // Private-clan API tests run in key-only mode; the dedicated open-mode
+  // test below explicitly enables the shared public workspace.
+  await pg.query("UPDATE app_settings SET value='key' WHERE key='access_mode'");
   await pg.query("INSERT INTO clans(id,name) VALUES($1,$2),($3,$4)", [
     a,
     "Alpha",
@@ -586,13 +589,14 @@ test("revoked membership, session and expired subscription stop access", async (
 
 
 test("open access shares a public workspace and only an operator can switch to key-only", async () => {
+  await pg.query("UPDATE app_settings SET value='open' WHERE key='access_mode'");
   assert.deepEqual(await call("/api/access-mode", "GET", undefined, null), {
     status: 200,
     body: { mode: "open" },
   });
-  // A previously saved member token whose only clan subscription expired
-  // must fall back to the shared workspace while global access is open.
-  await pg.query("UPDATE subscriptions SET site_until=now()-interval '1 day' WHERE clan_id=$1", [b]);
+  // A saved member token must use the shared workspace even when its
+  // private clan subscription is still active; open mode is globally shared.
+  await pg.query("UPDATE subscriptions SET site_until=now()+interval '1 day' WHERE clan_id=$1", [b]);
   await pg.query("UPDATE sessions SET revoked_at=NULL WHERE user_id=$1", [v]);
   const savedSessionMe = await call("/api/me", "GET", undefined, tokenB);
   assert.equal(savedSessionMe.status, 200, JSON.stringify(savedSessionMe.body));
