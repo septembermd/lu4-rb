@@ -590,6 +590,22 @@ test("open access shares a public workspace and only an operator can switch to k
     status: 200,
     body: { mode: "open" },
   });
+  // A previously saved member token whose only clan subscription expired
+  // must fall back to the shared workspace while global access is open.
+  await pg.query("UPDATE subscriptions SET site_until=now()-interval '1 day' WHERE clan_id=$1", [b]);
+  await pg.query("UPDATE sessions SET revoked_at=NULL WHERE user_id=$1", [v]);
+  const savedSessionMe = await call("/api/me", "GET", undefined, tokenB);
+  assert.equal(savedSessionMe.status, 200, JSON.stringify(savedSessionMe.body));
+  assert.equal(savedSessionMe.body.clans.length, 1);
+  assert.equal(savedSessionMe.body.clans[0].name, "Открытое пространство");
+  const savedSessionPublicKill = await call(
+    `/api/clans/${savedSessionMe.body.clans[0].id}/kills`,
+    "POST",
+    { bossId: 1, serverId: "gamma", killedAt: iso(-1500) },
+    tokenB,
+  );
+  assert.equal(savedSessionPublicKill.status, 201, JSON.stringify(savedSessionPublicKill.body));
+
   const publicMe = await call("/api/me", "GET", undefined, null);
   assert.equal(publicMe.status, 200, JSON.stringify(publicMe.body));
   assert.equal(publicMe.body.accessMode, "open");
@@ -606,8 +622,8 @@ test("open access shares a public workspace and only an operator can switch to k
   assert.equal(publicKill.status, 201, JSON.stringify(publicKill.body));
   assert.equal(
     (await call(`/api/clans/${publicClanId}/kills`, "GET", undefined, null)).body.items.length,
-    1,
-    "anonymous visitors share the same public kill history",
+    2,
+    "anonymous visitors and saved sessions share the same public kill history",
   );
 
   assert.equal(

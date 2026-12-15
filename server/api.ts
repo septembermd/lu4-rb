@@ -101,6 +101,26 @@ async function context(db: Database, request: Request, agent = false) {
   ).rows[0];
   if (!row?.id) fail(401, "Invalid or expired session");
   await db.query("SELECT set_config('app.user_id',$1,true)", [row.id]);
+  // In open mode, regular saved sessions must use the shared public workspace.
+  // Otherwise an old valid session can keep selecting a private clan whose
+  // subscription has expired and block the whole site with a 403.
+  const mode = (await db.query<{ value: string }>(
+    "SELECT value FROM app_settings WHERE key='access_mode'",
+  )).rows[0]?.value;
+  if (mode === "open") {
+    const access = (await db.query<{ operator: boolean; has_active_clan: boolean }>(
+      `SELECT is_operator() AS operator,
+        EXISTS (
+          SELECT 1 FROM memberships m
+          JOIN subscriptions s ON s.clan_id=m.clan_id
+          WHERE m.user_id=api_user() AND m.active AND s.site_until>now()
+        ) AS has_active_clan`,
+    )).rows[0];
+    if (!access?.operator && !access?.has_active_clan) {
+      await db.query("SELECT set_config('app.user_id',$1,true)", [PUBLIC_USER_ID]);
+      return { id: PUBLIC_USER_ID };
+    }
+  }
   return { id: row.id };
 }
 async function clanContext(db: Database, clanId: string, capability: string) {
