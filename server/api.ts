@@ -121,6 +121,7 @@ export function createApi(database: Transactions) {
         return json({ status: "ok" });
       return await database.transaction(async (db) => {
         if (url.pathname === "/api/access-mode" && request.method === "GET") {
+          await db.query("SET LOCAL ROLE lu4_api");
           const mode = (await db.query<{ value: string }>(
             "SELECT value FROM app_settings WHERE key='access_mode'",
           )).rows[0]?.value;
