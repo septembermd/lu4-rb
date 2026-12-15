@@ -24,15 +24,14 @@ async function call(
   path: string,
   method = "GET",
   payload?: unknown,
-  bearer = token,
+  bearer: string | null = token,
 ) {
+  const headers: Record<string, string> = { "content-type": "application/json" };
+  if (bearer !== null) headers.authorization = `Bearer ${bearer}`;
   const res = await api(
     new Request(`http://localhost${path}`, {
       method,
-      headers: {
-        authorization: `Bearer ${bearer}`,
-        "content-type": "application/json",
-      },
+      headers,
       body: payload === undefined ? undefined : JSON.stringify(payload),
     }),
   );
@@ -48,6 +47,7 @@ before(async () => {
     "003_scout_registry.sql",
     "004_lease_results.sql",
     "010_operator_respawn_rules.sql",
+    "011_access_mode.sql",
   ])
     await pg.exec(
       await readFile(new URL(`../db/${file}`, import.meta.url), "utf8"),
@@ -581,4 +581,38 @@ test("revoked membership, session and expired subscription stop access", async (
     (await call(`/api/clans/${b}/kills`, "GET", undefined, tokenB)).status,
     401,
   );
+});
+
+
+test("open access shares a public workspace and only an operator can switch to key-only", async () => {
+  assert.deepEqual(await call("/api/access-mode", "GET", undefined, null), {
+    status: 200,
+    body: { mode: "open" },
+  });
+  const publicMe = await call("/api/me", "GET", undefined, null);
+  assert.equal(publicMe.status, 200, JSON.stringify(publicMe.body));
+  assert.equal(publicMe.body.accessMode, "open");
+  assert.equal(publicMe.body.operator, false);
+  assert.equal(publicMe.body.clans.length, 1);
+  assert.equal(publicMe.body.clans[0].name, "Открытое пространство");
+
+  assert.equal(
+    (await call("/api/access-mode", "POST", { mode: "key" }, null)).status,
+    403,
+    "anonymous public visitors cannot lock out the workspace",
+  );
+  assert.equal(
+    (await call("/api/access-mode", "POST", { mode: "invalid" })).status,
+    400,
+  );
+  const switched = await call("/api/access-mode", "POST", { mode: "key" });
+  assert.equal(switched.status, 200, JSON.stringify(switched.body));
+  assert.equal(switched.body.mode, "key");
+  assert.equal((await call("/api/me", "GET", undefined, null)).status, 401);
+  assert.equal((await call("/api/me", "GET", undefined, "invalid-token")).status, 401);
+
+  const restored = await call("/api/access-mode", "POST", { mode: "open" });
+  assert.equal(restored.status, 200, JSON.stringify(restored.body));
+  assert.equal(restored.body.mode, "open");
+  assert.equal((await call("/api/me", "GET", undefined, null)).status, 200);
 });
