@@ -1,0 +1,9 @@
+{
+  "name": "lu4-rb-deploy-control",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.1"
+  }
+}
