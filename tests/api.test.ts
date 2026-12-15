@@ -46,7 +46,9 @@ before(async () => {
     "002_api.sql",
     "003_scout_registry.sql",
     "004_lease_results.sql",
+    "009_boss_map_points.sql",
     "010_operator_respawn_rules.sql",
+    "013_public_catalog_read.sql",
     "011_access_mode.sql",
     "012_repair_public_workspace.sql",
   ])
@@ -617,6 +619,18 @@ test("open access shares a public workspace and only an operator can switch to k
   assert.equal(publicMe.body.clans.length, 1);
   assert.equal(publicMe.body.clans[0].name, "Открытое пространство");
   const publicClanId = publicMe.body.clans[0].id;
+  await pg.query(
+    "INSERT INTO boss_map_points(boss_id,point_index,map_x_percent,map_y_percent,source_url) VALUES(1,0,50,50,'https://example.org')",
+  );
+  const publicCatalog = await call(
+    `/api/clans/${publicClanId}/catalog`,
+    "GET",
+    undefined,
+    null,
+  );
+  assert.equal(publicCatalog.status, 200, JSON.stringify(publicCatalog.body));
+  assert.equal(publicCatalog.body.items.length, 1);
+  assert.equal(publicCatalog.body.items[0].map_points.length, 1);
   const publicKill = await call(
     `/api/clans/${publicClanId}/kills`,
     "POST",
