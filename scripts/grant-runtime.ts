@@ -2,8 +2,8 @@ import { Pool } from "pg";
 const connectionString = process.env.MIGRATION_DATABASE_URL;
 const runtimePassword = process.env.RB_RUNTIME_PASSWORD;
 if (!connectionString) throw Error("MIGRATION_DATABASE_URL required");
-if (!runtimePassword || !/^[a-f0-9]{64}$/.test(runtimePassword))
-  throw Error("RB_RUNTIME_PASSWORD must be a 64-character hex secret");
+if (!runtimePassword || !/^[A-Za-z0-9_-]{32,128}$/.test(runtimePassword))
+  throw Error("RB_RUNTIME_PASSWORD must be a 32-128 character URL-safe secret");
 const db = new Pool({ connectionString, max: 1 });
 try {
   const escaped = runtimePassword.replace(/'/g, "''");
