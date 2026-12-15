@@ -424,3 +424,51 @@
     min-height: 0;
   }
 }
+
+
+/* Final desktop sizing: the page is a three-row grid (header, notice, map).
+   The map row receives the exact remaining space; no viewport subtraction or
+   fixed 650/720px height is involved. */
+@media (min-width: 1251px) and (min-height: 700px) {
+  .app:has(> main > .rb-map-page) {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .app:has(> main > .rb-map-page) > main {
+    box-sizing: border-box;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    display: grid;
+    grid-template-rows: auto auto minmax(0, 1fr);
+    align-content: stretch;
+  }
+
+  .app:has(> main > .rb-map-page) > main > .rb-map-page {
+    display: grid;
+    grid-template-rows: auto auto minmax(0, 1fr);
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .app:has(> main > .rb-map-page) > main > .rb-map-page > .rb-map-layout {
+    height: auto !important;
+    min-height: 0;
+    max-height: none;
+    grid-template-rows: minmax(0, 1fr);
+    align-self: stretch;
+  }
+
+  .app:has(> main > .rb-map-page) > main > .rb-map-page > .rb-map-layout > .rb-map-list,
+  .app:has(> main > .rb-map-page) > main > .rb-map-page > .rb-map-layout > .rb-map-viewport,
+  .app:has(> main > .rb-map-page) > main > .rb-map-page > .rb-map-layout > .rb-map-detail {
+    height: auto;
+    min-height: 0;
+    max-height: none;
+  }
+}
