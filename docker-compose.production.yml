@@ -1,0 +1,119 @@
+name: lu4-rb
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: lu4_rb
+      POSTGRES_USER: lu4_owner
+      POSTGRES_PASSWORD: ${RB_DB_OWNER_PASSWORD:?RB_DB_OWNER_PASSWORD is required}
+    command:
+      - postgres
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=64MB
+      - -c
+      - max_connections=50
+      - -c
+      - max_parallel_workers=2
+    volumes:
+      - rb_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lu4_owner -d lu4_rb"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 768m
+    cpus: 1.0
+    restart: unless-stopped
+    networks: [rb_internal]
+
+  migrate:
+    image: lu4-rb-api:production
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: api
+    environment:
+      MIGRATION_DATABASE_URL: postgresql://lu4_owner:${RB_DB_OWNER_PASSWORD:?RB_DB_OWNER_PASSWORD is required}@db:5432/lu4_rb
+      RB_RUNTIME_PASSWORD: ${RB_RUNTIME_PASSWORD:?RB_RUNTIME_PASSWORD is required}
+    command:
+      - sh
+      - -c
+      - node scripts/migrate.ts && node scripts/import-map-catalog.mjs && node scripts/grant-runtime.ts
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 512m
+    restart: "no"
+    networks: [rb_internal]
+
+  api:
+    image: lu4-rb-api:production
+    environment:
+      DATABASE_URL: postgresql://rb_runtime:${RB_RUNTIME_PASSWORD:?RB_RUNTIME_PASSWORD is required}@db:5432/lu4_rb
+      HOST: 0.0.0.0
+      PORT: 3001
+    command: ["node", "server/start.ts"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 4s
+      retries: 10
+      start_period: 10s
+    mem_limit: 384m
+    cpus: 0.75
+    restart: unless-stopped
+    networks: [rb_internal]
+
+  web:
+    image: lu4-rb-web:production
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: web
+    ports:
+      - "127.0.0.1:3002:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/health >/dev/null"]
+      interval: 10s
+      timeout: 4s
+      retries: 10
+    mem_limit: 96m
+    cpus: 0.25
+    restart: unless-stopped
+    networks: [rb_internal]
+
+  provision:
+    profiles: ["tools"]
+    image: lu4-rb-api:production
+    environment:
+      MIGRATION_DATABASE_URL: postgresql://lu4_owner:${RB_DB_OWNER_PASSWORD:?RB_DB_OWNER_PASSWORD is required}@db:5432/lu4_rb
+      CREDENTIAL_OUTPUT: /app/.credentials/clan.json
+    volumes:
+      - ./.credentials:/app/.credentials
+    command: ["node", "scripts/provision.ts"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [rb_internal]
+
+volumes:
+  rb_pgdata:
+    name: lu4_rb_production_pgdata
+
+networks:
+  rb_internal:
+    internal: true

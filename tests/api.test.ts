@@ -47,6 +47,7 @@ before(async () => {
     "002_api.sql",
     "003_scout_registry.sql",
     "004_lease_results.sql",
+    "010_operator_respawn_rules.sql",
   ])
     await pg.exec(
       await readFile(new URL(`../db/${file}`, import.meta.url), "utf8"),
@@ -73,6 +74,7 @@ before(async () => {
     "INSERT INTO subscriptions(clan_id,site_until,own_agents) VALUES($1,now()+interval '1 day',true),($2,now()+interval '1 day',true)",
     [a, b],
   );
+  await pg.query("INSERT INTO operators(user_id) VALUES($1)", [u]);
   await pg.query(
     "INSERT INTO sessions VALUES($1,$2,now()+interval '1 day',NULL),($3,$4,now()+interval '1 day',NULL)",
     [hash(token), u, hash(tokenB), v],
@@ -553,5 +555,32 @@ test("revoked membership, session and expired subscription stop access", async (
   assert.equal(
     (await call(`/api/clans/${b}/kills`, "GET", undefined, tokenB)).status,
     401,
+  );
+});
+
+test("only operators can update validated respawn intervals", async () => {
+  const updated = await call("/api/operator/bosses/1/respawn", "PATCH", {
+    serverId: "gamma",
+    minMinutes: 120,
+    maxMinutes: 180,
+  });
+  assert.equal(updated.status, 200, JSON.stringify(updated.body));
+  assert.equal(updated.body.min_minutes, 120);
+  assert.equal(updated.body.max_minutes, 180);
+  assert.equal(
+    (await call("/api/operator/bosses/1/respawn", "PATCH", {
+      serverId: "gamma",
+      minMinutes: 200,
+      maxMinutes: 100,
+    })).status,
+    400,
+  );
+  assert.equal(
+    (await call("/api/operator/bosses/1/respawn", "PATCH", {
+      serverId: "gamma",
+      minMinutes: 120,
+      maxMinutes: 180,
+    }, tokenB)).status,
+    403,
   );
 });
