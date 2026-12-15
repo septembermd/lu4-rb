@@ -595,6 +595,19 @@ test("open access shares a public workspace and only an operator can switch to k
   assert.equal(publicMe.body.operator, false);
   assert.equal(publicMe.body.clans.length, 1);
   assert.equal(publicMe.body.clans[0].name, "Открытое пространство");
+  const publicClanId = publicMe.body.clans[0].id;
+  const publicKill = await call(
+    `/api/clans/${publicClanId}/kills`,
+    "POST",
+    { bossId: 1, serverId: "gamma", killedAt: iso(-1000) },
+    null,
+  );
+  assert.equal(publicKill.status, 201, JSON.stringify(publicKill.body));
+  assert.equal(
+    (await call(`/api/clans/${publicClanId}/kills`, "GET", undefined, null)).body.items.length,
+    1,
+    "anonymous visitors share the same public kill history",
+  );
 
   assert.equal(
     (await call("/api/access-mode", "POST", { mode: "key" }, null)).status,
