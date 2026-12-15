@@ -844,3 +844,8 @@ select {
   .live-workspace .scout-panel{padding:12px}
   .live-workspace .scout-fleet{padding:12px}
 }
+
+
+.live-header-actions{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap}
+.access-mode-switch{display:flex;align-items:center;gap:9px;color:#a8bbbe;font-size:10px}
+@media(max-width:800px){.live-workspace>header{align-items:flex-start;flex-wrap:wrap}.live-header-actions{width:100%;justify-content:flex-start}.access-mode-switch{flex-wrap:wrap}}

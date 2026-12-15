@@ -43,7 +43,9 @@ const inputTime = (value = Date.now()) =>
 export function LiveWorkspace({ onExit }: { onExit: () => void }) {
   const [entry, setEntry] = useState(""),
     [token, setToken] = useState(""),
-    [restoring, setRestoring] = useState(() => Boolean(readSavedToken())),
+    [restoring, setRestoring] = useState(true),
+    [connected, setConnected] = useState(false),
+    [accessMode, setAccessMode] = useState<"open" | "key">("key"),
     [operator, setOperator] = useState(false),
     [clans, setClans] = useState<Clan[]>([]),
     [clanId, setClanId] = useState("");
@@ -78,7 +80,7 @@ export function LiveWorkspace({ onExit }: { onExit: () => void }) {
       signal,
       headers: {
         "content-type": "application/json",
-        authorization: `Bearer ${credential}`,
+        ...(credential ? { authorization: `Bearer ${credential}` } : {}),
       },
     });
     if (!response.ok)
@@ -103,6 +105,7 @@ export function LiveWorkspace({ onExit }: { onExit: () => void }) {
       setOperator(result.operator === true);
       setClanId(result.clans[0]?.id ?? "");
       setToken(entry);
+      setConnected(true);
       saveToken(entry);
       setEntry("");
     } catch (e) {
@@ -112,27 +115,52 @@ export function LiveWorkspace({ onExit }: { onExit: () => void }) {
     }
   }
   useEffect(() => {
-    const saved = readSavedToken();
-    if (!saved) { setRestoring(false); return; }
     const controller = new AbortController();
-    request<{ clans: Clan[]; operator: boolean }>("/api/me", saved, {}, controller.signal)
-      .then(result => {
+    async function restore() {
+      try {
+        const modeResponse = await fetch("/api/access-mode", { signal: controller.signal });
+        if (!modeResponse.ok) throw Error("Не удалось получить режим доступа.");
+        const modeData = await modeResponse.json() as { mode: "open" | "key" };
+        if (modeData.mode !== "open" && modeData.mode !== "key") throw Error("Неизвестный режим доступа.");
+        if (controller.signal.aborted) return;
+        setAccessMode(modeData.mode);
+
+        const saved = readSavedToken();
+        let credential = saved;
+        let result: { clans: Clan[]; operator: boolean };
+        if (saved) {
+          try {
+            result = await request("/api/me", saved, {}, controller.signal);
+          } catch (error) {
+            if (controller.signal.aborted) return;
+            clearSavedToken();
+            credential = "";
+            if (modeData.mode !== "open") {
+              setError("Срок действия ключа истёк или он недействителен. Введите новый ключ.");
+              return;
+            }
+            result = await request("/api/me", "", {}, controller.signal);
+          }
+        } else if (modeData.mode === "open") {
+          result = await request("/api/me", "", {}, controller.signal);
+        } else {
+          return;
+        }
         if (controller.signal.aborted) return;
         setClans(result.clans);
         setOperator(result.operator === true);
         setClanId(result.clans[0]?.id ?? "");
-        setToken(saved);
-      })
-      .catch(error => {
-        if (controller.signal.aborted) return;
-        if (error instanceof Error && error.message.includes("истекла")) {
-          clearSavedToken();
-          setError("Срок действия ключа истёк. Введите новый ключ.");
-        } else {
-          setError("Не удалось восстановить подключение. Проверьте доступность API и обновите страницу.");
+        setToken(credential);
+        setConnected(true);
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setError(error instanceof Error ? error.message : "Не удалось подключиться к API.");
         }
-      })
-      .finally(() => { if (!controller.signal.aborted) setRestoring(false); });
+      } finally {
+        if (!controller.signal.aborted) setRestoring(false);
+      }
+    }
+    void restore();
     return () => controller.abort();
   }, []);
   useEffect(() => {
@@ -141,7 +169,7 @@ export function LiveWorkspace({ onExit }: { onExit: () => void }) {
     setBosses([]);
     setKills([]);
     setObservations([]);
-    if (!token || !clanId) return;
+    if (!connected || !clanId) return;
     const abort = new AbortController();
     setBusy(true);
     setError("");
@@ -172,7 +200,23 @@ export function LiveWorkspace({ onExit }: { onExit: () => void }) {
       abort.abort();
       generation.current++;
     };
-  }, [token, clanId, revision]);
+  }, [connected, token, clanId, revision]);
+  async function changeAccessMode() {
+    const next = accessMode === "open" ? "key" : "open";
+    setBusy(true);
+    setError("");
+    try {
+      const result = await request<{ mode: "open" | "key" }>("/api/access-mode", token, {
+        method: "POST",
+        body: JSON.stringify({ mode: next }),
+      });
+      setAccessMode(result.mode);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function mutate(path: string, method: string, payload: unknown) {
     setBusy(true);
     setError("");
@@ -193,42 +237,62 @@ export function LiveWorkspace({ onExit }: { onExit: () => void }) {
           <span className="eyebrow">LU4 RB · GAMMA</span>
           <h1>Разведка клана</h1>
         </div>
-        <button className="button" onClick={onExit}>
-          Выйти из подключения
-        </button>
+        <div className="live-header-actions">
+          {operator && (
+            <div className="access-mode-switch">
+              <span>Доступ: {accessMode === "open" ? "без ключа" : "только по ключам"}</span>
+              <button className="button" disabled={busy} onClick={() => void changeAccessMode()}>
+                Включить {accessMode === "open" ? "доступ по ключам" : "доступ без ключа"}
+              </button>
+            </div>
+          )}
+          <button className="button" onClick={onExit}>
+            Выйти из подключения
+          </button>
+        </div>
       </header>
-      {token && (
+      {connected && token && (
         <details>
           <summary>Аккаунты и персонажи разведки</summary>
           <ScoutPanel token={token} />
         </details>
       )}
       <div className="notice">
-        Ранний доступ: временный ключ сохраняется в этом браузере до выхода или очистки данных сайта. Карта Gamma загружается из каталога LU4. Расписание респауна рассчитывается только для боссов с известными правилами.
+        {accessMode === "open" && !token
+          ? "Открытый режим: все посетители работают в одном общем пространстве. Ручные отметки убийств и история видны всем и могут редактироваться всеми. Приватные кланы и управление оператором остаются за ключами."
+          : "Ранний доступ: временный ключ сохраняется в этом браузере до выхода или очистки данных сайта. Карта Gamma загружается из каталога LU4. Расписание респауна рассчитывается только для боссов с известными правилами."}
       </div>
       {error && (
         <p className="error" role="alert">
           {error}
         </p>
       )}
-      {restoring ? <p className="muted">Восстанавливаем подключение…</p> : !token ? (
-        <form className="content-panel" onSubmit={login}>
-          <h2>Подключение к рабочему пространству</h2>
-          <label>
-            Временный ключ доступа
-            <input
-              className="credential-input"
-              type="password"
-              autoComplete="off"
-              required
-              value={entry}
-              onChange={(e) => setEntry(e.target.value)}
-            />
-          </label>
-          <button className="button primary" disabled={busy}>
-            {busy ? "Подключение…" : "Войти"}
-          </button>
-        </form>
+      {restoring ? (
+        <p className="muted">Проверяем режим доступа…</p>
+      ) : !connected ? (
+        accessMode === "key" ? (
+          <form className="content-panel" onSubmit={login}>
+            <h2>Подключение к рабочему пространству</h2>
+            <label>
+              Временный ключ доступа
+              <input
+                className="credential-input"
+                type="password"
+                autoComplete="off"
+                required
+                value={entry}
+                onChange={(e) => setEntry(e.target.value)}
+              />
+            </label>
+            <button className="button primary" disabled={busy}>
+              {busy ? "Подключение…" : "Войти"}
+            </button>
+          </form>
+        ) : (
+          <div className="content-panel">
+            Не удалось открыть публичное рабочее пространство. Обновите страницу.
+          </div>
+        )
       ) : (
         <>
           <section className="toolbar">
