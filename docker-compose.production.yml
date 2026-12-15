@@ -94,7 +94,7 @@ services:
     mem_limit: 96m
     cpus: 0.25
     restart: unless-stopped
-    networks: [rb_internal]
+    networks: [rb_internal, rb_frontend]
 
   provision:
     profiles: ["tools"]
@@ -117,3 +117,5 @@ volumes:
 networks:
   rb_internal:
     internal: true
+  rb_frontend:
+    driver: bridge
