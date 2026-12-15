@@ -322,7 +322,6 @@ test("RLS filters rows even if SQL forgets explicit clan filter", async () => {
   });
 });
 test("scout inventory, private management, leases and respawn scheduling", async () => {
-  await pg.query("INSERT INTO operators VALUES($1)", [u]);
   const endpoint = "/api/agent/v1/scouts/";
   const report = {
     accounts: [
@@ -535,29 +534,7 @@ test("scout inventory, private management, leases and respawn scheduling", async
   await call(endpoint + "inventory", "POST", report, agentToken);
   registry = (await call("/api/scouts")).body;
   assert.equal(registry.characters[0].enabled, false);
-  await pg.query("DELETE FROM operators WHERE user_id=$1", [u]);
 });
-test("revoked membership, session and expired subscription stop access", async () => {
-  await pg.query("UPDATE memberships SET active=false WHERE clan_id=$1", [a]);
-  assert.equal((await call(`${path}/kills`)).status, 403);
-  await pg.query("UPDATE memberships SET active=true WHERE clan_id=$1", [a]);
-  await pg.query(
-    "UPDATE subscriptions SET site_until=now()-interval '1 second' WHERE clan_id=$1",
-    [a],
-  );
-  assert.equal((await call(`${path}/kills`)).status, 403);
-  assert.equal(
-    (await call("/api/agent/v1/observations", "POST", event, agentToken))
-      .status,
-    401,
-  );
-  await pg.query("UPDATE sessions SET revoked_at=now() WHERE user_id=$1", [v]);
-  assert.equal(
-    (await call(`/api/clans/${b}/kills`, "GET", undefined, tokenB)).status,
-    401,
-  );
-});
-
 test("only operators can update validated respawn intervals", async () => {
   const updated = await call("/api/operator/bosses/1/respawn", "PATCH", {
     serverId: "gamma",
@@ -582,5 +559,26 @@ test("only operators can update validated respawn intervals", async () => {
       maxMinutes: 180,
     }, tokenB)).status,
     403,
+  );
+});
+
+test("revoked membership, session and expired subscription stop access", async () => {
+  await pg.query("UPDATE memberships SET active=false WHERE clan_id=$1", [a]);
+  assert.equal((await call(`${path}/kills`)).status, 403);
+  await pg.query("UPDATE memberships SET active=true WHERE clan_id=$1", [a]);
+  await pg.query(
+    "UPDATE subscriptions SET site_until=now()-interval '1 second' WHERE clan_id=$1",
+    [a],
+  );
+  assert.equal((await call(`${path}/kills`)).status, 403);
+  assert.equal(
+    (await call("/api/agent/v1/observations", "POST", event, agentToken))
+      .status,
+    401,
+  );
+  await pg.query("UPDATE sessions SET revoked_at=now() WHERE user_id=$1", [v]);
+  assert.equal(
+    (await call(`/api/clans/${b}/kills`, "GET", undefined, tokenB)).status,
+    401,
   );
 });
