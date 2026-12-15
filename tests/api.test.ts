@@ -590,6 +590,20 @@ test("open access shares a public workspace and only an operator can switch to k
     status: 200,
     body: { mode: "open" },
   });
+  // A previously saved, still-valid member token must not pin the browser
+  // to a private clan with an expired subscription while global access is open.
+  const savedSessionMe = await call("/api/me", "GET", undefined, tokenB);
+  assert.equal(savedSessionMe.status, 200, JSON.stringify(savedSessionMe.body));
+  assert.equal(savedSessionMe.body.clans.length, 1);
+  assert.equal(savedSessionMe.body.clans[0].name, "Открытое пространство");
+  const savedSessionPublicKill = await call(
+    `/api/clans/${savedSessionMe.body.clans[0].id}/kills`,
+    "POST",
+    { bossId: 1, serverId: "gamma", killedAt: iso(-1500) },
+    tokenB,
+  );
+  assert.equal(savedSessionPublicKill.status, 201, JSON.stringify(savedSessionPublicKill.body));
+
   const publicMe = await call("/api/me", "GET", undefined, null);
   assert.equal(publicMe.status, 200, JSON.stringify(publicMe.body));
   assert.equal(publicMe.body.accessMode, "open");
