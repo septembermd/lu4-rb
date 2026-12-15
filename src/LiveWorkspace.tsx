@@ -265,24 +265,32 @@ export function LiveWorkspace({ onExit }: { onExit: () => void }) {
           {error}
         </p>
       )}
-      {restoring ? <p className="muted">Восстанавливаем подключение…</p> : !token ? (
-        <form className="content-panel" onSubmit={login}>
-          <h2>Подключение к рабочему пространству</h2>
-          <label>
-            Временный ключ доступа
-            <input
-              className="credential-input"
-              type="password"
-              autoComplete="off"
-              required
-              value={entry}
-              onChange={(e) => setEntry(e.target.value)}
-            />
-          </label>
-          <button className="button primary" disabled={busy}>
-            {busy ? "Подключение…" : "Войти"}
-          </button>
-        </form> : <div className="content-panel">Не удалось открыть рабочее пространство. Обновите страницу и попробуйте снова.</div>
+      {restoring ? (
+        <p className="muted">Проверяем режим доступа…</p>
+      ) : !connected ? (
+        accessMode === "key" ? (
+          <form className="content-panel" onSubmit={login}>
+            <h2>Подключение к рабочему пространству</h2>
+            <label>
+              Временный ключ доступа
+              <input
+                className="credential-input"
+                type="password"
+                autoComplete="off"
+                required
+                value={entry}
+                onChange={(e) => setEntry(e.target.value)}
+              />
+            </label>
+            <button className="button primary" disabled={busy}>
+              {busy ? "Подключение…" : "Войти"}
+            </button>
+          </form>
+        ) : (
+          <div className="content-panel">
+            Не удалось открыть публичное рабочее пространство. Обновите страницу.
+          </div>
+        )
       ) : (
         <>
           <section className="toolbar">
