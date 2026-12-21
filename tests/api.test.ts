@@ -120,7 +120,7 @@ test("server catalogue includes Grey without relabelling Gamma", async () => {
   assert.equal(updated.status, 200, JSON.stringify(updated.body));
   assert.equal(updated.body.min_minutes, 620);
   assert.equal(
-    (await pg.query("SELECT min_minutes FROM boss_rules WHERE server_id='gamma' AND boss_id=1")).rows[0].min_minutes,
+    (await pg.query<{ min_minutes: number }>("SELECT min_minutes FROM boss_rules WHERE server_id='gamma' AND boss_id=1")).rows[0].min_minutes,
     600,
     "updating Grey rules must not mutate Gamma",
   );
