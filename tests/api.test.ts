@@ -49,6 +49,7 @@ before(async () => {
     "009_boss_map_points.sql",
     "010_operator_respawn_rules.sql",
     "013_public_catalog_read.sql",
+    "014_grey_server.sql",
     "011_access_mode.sql",
     "012_repair_public_workspace.sql",
   ])
@@ -101,6 +102,15 @@ before(async () => {
   ]);
 });
 after(() => pg.close());
+test("server catalogue includes Grey without relabelling Gamma", async () => {
+  const response = await call("/api/servers");
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body.items, [
+    { id: "gamma", name: "Gamma" },
+    { id: "grey", name: "Grey" },
+  ]);
+});
+
 test("unauthenticated access and crossing clan boundary denied", async () => {
   assert.equal(
     (await call(`${path}/kills`, "GET", undefined, "wrong")).status,
