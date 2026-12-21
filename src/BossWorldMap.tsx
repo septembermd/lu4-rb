@@ -13,7 +13,7 @@ type MapData = { map: { width: number; height: number; image: string; source: st
  *  The supplied 2048px image uses the same proportions, so no XYZ conversion is needed. */
 type MapObservation = { result: 'alive' | 'not_found'; observedAt: string; source: string };
 type MapWindow = { start: number | string; end: number | string; lastKill: string | null };
-export function BossWorldMap({ onOpenLive, observations = {}, windows = {}, onRecordKill, lastKills = {}, connected = false, respawnRules = {}, onSaveRespawn }: {
+export function BossWorldMap({ onOpenLive, observations = {}, windows = {}, onRecordKill, lastKills = {}, connected = false, respawnRules = {}, onSaveRespawn, serverFamily = "gamma" }: {
   onOpenLive?: () => void;
   observations?: Record<number, MapObservation>;
   windows?: Record<number, MapWindow>;
@@ -22,6 +22,7 @@ export function BossWorldMap({ onOpenLive, observations = {}, windows = {}, onRe
   connected?: boolean;
   respawnRules?: Record<number, {min: number | null; max: number | null}>;
   onSaveRespawn?: (bossId: number, min: number | null, max: number | null) => Promise<void>;
+  serverFamily?: "gamma" | "bwc";
 }) {
   const [data, setData] = useState<MapData | null>(null);
   const [error, setError] = useState('');
@@ -36,6 +37,7 @@ export function BossWorldMap({ onOpenLive, observations = {}, windows = {}, onRe
   const [killBusy, setKillBusy] = useState(false);
   const [query, setQuery] = useState('');
   const [group, setGroup] = useState('all');
+  useEffect(() => { setDropServer(serverFamily); }, [serverFamily]);
 
   const [selected, setSelected] = useState<number | null>(null);
   const [view, setView] = useState({ zoom: 1, x: 0, y: 0 });

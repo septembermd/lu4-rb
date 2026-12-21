@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Boss, Kill } from "./domain/model.ts";
 import { respawnWindow } from "./domain/rules.ts";
 type Clan = { id: string; name: string; capabilities: string[] };
+type Server = { id: string; name: string };
 type ApiKill = {
   id: string;
   clan_id: string;
@@ -49,6 +50,9 @@ export function LiveWorkspace({ onExit }: { onExit: () => void }) {
     [operator, setOperator] = useState(false),
     [clans, setClans] = useState<Clan[]>([]),
     [clanId, setClanId] = useState("");
+  const [servers, setServers] = useState<Server[]>([]);
+  const [serverId, setServerId] = useState("gamma");
+  const selectedServer = servers.find(server => server.id === serverId);
   const [bosses, setBosses] = useState<ApiBoss[]>([]),
     [kills, setKills] = useState<ApiKill[]>([]),
     [observations, setObservations] = useState<ApiObservation[]>([]);
@@ -164,21 +168,40 @@ export function LiveWorkspace({ onExit }: { onExit: () => void }) {
     return () => controller.abort();
   }, []);
   useEffect(() => {
+    if (!connected) return;
+    const abort = new AbortController();
+    request<{ items: Server[] }>("/api/servers", token, {}, abort.signal)
+      .then(result => {
+        if (abort.signal.aborted) return;
+        setServers(result.items);
+        setServerId(current =>
+          result.items.some(server => server.id === current)
+            ? current
+            : result.items.find(server => server.id === "gamma")?.id ?? result.items[0]?.id ?? "gamma",
+        );
+      })
+      .catch(error => {
+        if (!abort.signal.aborted) setError(error instanceof Error ? error.message : "Не удалось загрузить список серверов.");
+      });
+    return () => abort.abort();
+  }, [connected, token]);
+  useEffect(() => {
     generation.current++;
     const current = generation.current;
     setBosses([]);
     setKills([]);
     setObservations([]);
-    if (!connected || !clanId) return;
+    if (!connected || !clanId || !serverId) return;
     const abort = new AbortController();
     setBusy(true);
     setError("");
     const base = `/api/clans/${clanId}`;
+    const scope = `?server=${encodeURIComponent(serverId)}`;
     Promise.all([
-      request<{ items: ApiBoss[] }>(`${base}/catalog`, token, {}, abort.signal),
-      request<{ items: ApiKill[] }>(`${base}/kills`, token, {}, abort.signal),
+      request<{ items: ApiBoss[] }>(`${base}/catalog${scope}`, token, {}, abort.signal),
+      request<{ items: ApiKill[] }>(`${base}/kills${scope}`, token, {}, abort.signal),
       request<{ items: ApiObservation[] }>(
-        `${base}/observations`,
+        `${base}/observations${scope}`,
         token,
         {},
         abort.signal,
@@ -200,7 +223,7 @@ export function LiveWorkspace({ onExit }: { onExit: () => void }) {
       abort.abort();
       generation.current++;
     };
-  }, [connected, token, clanId, revision]);
+  }, [connected, token, clanId, serverId, revision]);
   async function changeAccessMode() {
     const next = accessMode === "open" ? "key" : "open";
     setBusy(true);
@@ -234,7 +257,7 @@ export function LiveWorkspace({ onExit }: { onExit: () => void }) {
     <div className="live-workspace">
       <header>
         <div>
-          <span className="eyebrow">LU4 RB · GAMMA</span>
+          <span className="eyebrow">LU4 RB · {(selectedServer?.name ?? serverId).toUpperCase()}</span>
           <h1>Разведка клана</h1>
         </div>
         <div className="live-header-actions">
@@ -260,7 +283,7 @@ export function LiveWorkspace({ onExit }: { onExit: () => void }) {
       <div className="notice">
         {accessMode === "open" && !token
           ? "Открытый режим: все посетители работают в одном общем пространстве. Ручные отметки убийств и история видны всем и могут редактироваться всеми. Приватные кланы и управление оператором остаются за ключами."
-          : "Ранний доступ: временный ключ сохраняется в этом браузере до выхода или очистки данных сайта. Карта Gamma загружается из каталога LU4. Расписание респауна рассчитывается только для боссов с известными правилами."}
+          : "Ранний доступ: временный ключ сохраняется в этом браузере до выхода или очистки данных сайта. Карта и правила загружаются для выбранного сервера LU4. Расписание респауна рассчитывается только для боссов с известными правилами."}
       </div>
       {error && (
         <p className="error" role="alert">
@@ -297,6 +320,16 @@ export function LiveWorkspace({ onExit }: { onExit: () => void }) {
         <>
           <section className="toolbar">
             <label>
+              Сервер
+              <select
+                disabled={busy || !servers.length}
+                value={serverId}
+                onChange={(e) => setServerId(e.target.value)}
+              >
+                {servers.map(server => <option key={server.id} value={server.id}>{server.name}</option>)}
+              </select>
+            </label>
+            <label>
               Клан
               <select
                 disabled={busy}
@@ -327,14 +360,14 @@ export function LiveWorkspace({ onExit }: { onExit: () => void }) {
             </div>
           ) : (
             <>
-              <BossWorldMap connected
+              <BossWorldMap connected serverFamily={serverId === "gamma" ? "gamma" : "bwc"}
                 respawnRules={Object.fromEntries(bosses.map(b => [b.id, {min:b.min_minutes,max:b.max_minutes}]))}
-                onSaveRespawn={operator ? async (bossId,minMinutes,maxMinutes) => { await request(`/api/operator/bosses/${bossId}/respawn`,token,{method:"PATCH",body:JSON.stringify({serverId:"gamma",minMinutes,maxMinutes})});setRevision(v=>v+1); } : undefined}
+                onSaveRespawn={operator ? async (bossId,minMinutes,maxMinutes) => { await request(`/api/operator/bosses/${bossId}/respawn`,token,{method:"PATCH",body:JSON.stringify({serverId,minMinutes,maxMinutes})});setRevision(v=>v+1); } : undefined}
                 lastKills={Object.fromEntries(kills.filter(k => !k.voided_at).map(k => [k.boss_id, k.killed_at]))}
                 observations={mapObservations}
                 windows={mapWindows}
                 onRecordKill={canRecord ? async (bossId, killedAt) => {
-                  await request(`/api/clans/${clanId}/kills`,token,{method:'POST',body:JSON.stringify({bossId,serverId:'gamma',killedAt})});
+                  await request(`/api/clans/${clanId}/kills`,token,{method:'POST',body:JSON.stringify({bossId,serverId,killedAt})});
                   setRevision(v=>v+1);
                 } : undefined}
               />

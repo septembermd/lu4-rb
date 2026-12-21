@@ -361,6 +361,13 @@ export function createApi(database: Transactions) {
           return json({ id, replayed: false }, 201);
         }
         const identity = await context(db, request);
+        if (url.pathname === "/api/servers" && request.method === "GET") {
+          return json({
+            items: (await db.query<{ id: string; name: string }>(
+              "SELECT id,name FROM servers ORDER BY CASE id WHEN 'gamma' THEN 10 WHEN 'grey' THEN 20 ELSE 100 END,name",
+            )).rows,
+          });
+        }
         if (url.pathname === "/api/access-mode" && request.method === "POST") {
           const allowed = (await db.query<{ allowed: boolean }>(
             "SELECT is_operator() AS allowed",
@@ -494,14 +501,19 @@ export function createApi(database: Transactions) {
           const bossId = integer(Number(ruleMatch[1]));
           const payload = await body(request);
           fields(payload, ["serverId", "minMinutes", "maxMinutes"]);
-          if (payload.serverId !== "gamma") fail(400, "Unsupported server");
+          if (typeof payload.serverId !== "string" || !payload.serverId.trim()) fail(400, "Server required");
+          const serverExists = (await db.query(
+            "SELECT 1 FROM servers WHERE id=$1",
+            [payload.serverId],
+          )).rows.length;
+          if (!serverExists) fail(400, "Unsupported server");
           const min = payload.minMinutes, max = payload.maxMinutes;
           if (min !== null && (!Number.isSafeInteger(min) || (min as number) < 0)) fail(400, "Invalid minMinutes");
           if (max !== null && (!Number.isSafeInteger(max) || (max as number) < 0)) fail(400, "Invalid maxMinutes");
           if ((min === null) !== (max === null) || (min !== null && (max as number) < (min as number))) fail(400, "Invalid respawn interval");
           const updated = await db.query(
             "UPDATE boss_rules SET min_minutes=$1,max_minutes=$2,verified_at=now() WHERE server_id=$3 AND boss_id=$4 RETURNING boss_id,min_minutes,max_minutes",
-            [min,max,"gamma",bossId],
+            [min,max,payload.serverId,bossId],
           );
           if (!updated.rows.length) fail(404, "Boss rule not found");
           return json(updated.rows[0]);

@@ -49,6 +49,7 @@ before(async () => {
     "009_boss_map_points.sql",
     "010_operator_respawn_rules.sql",
     "013_public_catalog_read.sql",
+    "014_grey_server.sql",
     "011_access_mode.sql",
     "012_repair_public_workspace.sql",
   ])
@@ -101,6 +102,30 @@ before(async () => {
   ]);
 });
 after(() => pg.close());
+test("server catalogue includes Grey without relabelling Gamma", async () => {
+  const response = await call("/api/servers");
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body.items, [
+    { id: "gamma", name: "Gamma" },
+    { id: "grey", name: "Grey" },
+  ]);
+  await pg.query(
+    "INSERT INTO boss_rules VALUES('grey',1,600,840,'https://example.org/grey',now())",
+  );
+  const updated = await call("/api/operator/bosses/1/respawn", "PATCH", {
+    serverId: "grey",
+    minMinutes: 620,
+    maxMinutes: 860,
+  });
+  assert.equal(updated.status, 200, JSON.stringify(updated.body));
+  assert.equal(updated.body.min_minutes, 620);
+  assert.equal(
+    (await pg.query<{ min_minutes: number }>("SELECT min_minutes FROM boss_rules WHERE server_id='gamma' AND boss_id=1")).rows[0].min_minutes,
+    600,
+    "updating Grey rules must not mutate Gamma",
+  );
+});
+
 test("unauthenticated access and crossing clan boundary denied", async () => {
   assert.equal(
     (await call(`${path}/kills`, "GET", undefined, "wrong")).status,
