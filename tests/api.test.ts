@@ -109,6 +109,21 @@ test("server catalogue includes Grey without relabelling Gamma", async () => {
     { id: "gamma", name: "Gamma" },
     { id: "grey", name: "Grey" },
   ]);
+  await pg.query(
+    "INSERT INTO boss_rules VALUES('grey',1,600,840,'https://example.org/grey',now())",
+  );
+  const updated = await call("/api/operator/bosses/1/respawn", "PATCH", {
+    serverId: "grey",
+    minMinutes: 620,
+    maxMinutes: 860,
+  });
+  assert.equal(updated.status, 200, JSON.stringify(updated.body));
+  assert.equal(updated.body.min_minutes, 620);
+  assert.equal(
+    (await pg.query("SELECT min_minutes FROM boss_rules WHERE server_id='gamma' AND boss_id=1")).rows[0].min_minutes,
+    600,
+    "updating Grey rules must not mutate Gamma",
+  );
 });
 
 test("unauthenticated access and crossing clan boundary denied", async () => {
