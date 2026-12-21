@@ -50,6 +50,9 @@ export function LiveWorkspace({ onExit }: { onExit: () => void }) {
     [operator, setOperator] = useState(false),
     [clans, setClans] = useState<Clan[]>([]),
     [clanId, setClanId] = useState("");
+  const [servers, setServers] = useState<Server[]>([]);
+  const [serverId, setServerId] = useState("gamma");
+  const selectedServer = servers.find(server => server.id === serverId);
   const [bosses, setBosses] = useState<ApiBoss[]>([]),
     [kills, setKills] = useState<ApiKill[]>([]),
     [observations, setObservations] = useState<ApiObservation[]>([]);
